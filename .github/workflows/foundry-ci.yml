@@ -1,0 +1,82 @@
+name: Foundry CI
+
+# Shared CI for Foundry VTT modules: unit tests, lint and an optional extra
+# npm script (an asset check, say). Each runs as its own job so the PR page
+# shows which one failed.
+#
+# Caller:
+#   jobs:
+#     ci:
+#       uses: JahsonGA/development-tool-templates/.github/workflows/foundry-ci.yml@v1
+#       with:
+#         extra-script: check:assets
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version to run on
+        type: string
+        default: "20"
+      test-script:
+        description: npm script for the unit tests; empty skips the job
+        type: string
+        default: test
+      lint:
+        description: Run ESLint when it is installed
+        type: boolean
+        default: true
+      extra-script:
+        description: Another npm script to run as its own job; empty skips it
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: inputs.test-script != ''
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install dependencies
+        run: npm ci || npm i
+      - name: Run ${{ inputs.test-script }}
+        run: npm run "${{ inputs.test-script }}"
+
+  lint:
+    if: inputs.lint
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install dependencies
+        run: npm ci || npm i
+      - name: Run ESLint
+        run: |
+          if [ -f node_modules/.bin/eslint ]; then
+            npx eslint .
+          else
+            echo "No ESLint found, skipping."
+          fi
+
+  extra:
+    if: inputs.extra-script != ''
+    name: ${{ inputs.extra-script }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install dependencies
+        run: npm ci || npm i
+      - name: Run ${{ inputs.extra-script }}
+        run: npm run "${{ inputs.extra-script }}"

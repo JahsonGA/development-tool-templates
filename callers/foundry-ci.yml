@@ -1,0 +1,12 @@
+# Copy to .github/workflows/ci.yml in a Foundry module repo.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ci:
+    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-ci.yml@v1
+    with:
+      extra-script: check:assets   # remove if the repo has no asset check
