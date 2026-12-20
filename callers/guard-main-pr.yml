@@ -1,0 +1,11 @@
+# Copy to .github/workflows/guard-main-pr.yml.
+name: Guard PRs into main
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+jobs:
+  guard:
+    uses: JahsonGA/development-tool-templates/.github/workflows/guard-main-pr.yml@v1

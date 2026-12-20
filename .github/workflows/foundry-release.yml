@@ -1,0 +1,130 @@
+name: Foundry Release
+
+# Publishes a Foundry VTT module release from the version in module.json.
+#
+#   beta    X.Y.ZvW  -> pre-release  vX.Y.ZvW-beta   (skipped if the tag exists)
+#   stable  X.Y.ZvW  -> release      vX.Y.Z          (the vW is dropped; fails
+#                                                     if vX.Y.Z already exists)
+#
+# Nothing is committed back to the repo. The module.json attached to the
+# release is stamped with the release's version, download link and a manifest
+# link of releases/latest/download/module.json, so Foundry always finds the
+# newest stable release. Beta releases are marked pre-release, which keeps them
+# out of "latest".
+#
+# Caller:
+#   jobs:
+#     release:
+#       uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
+#       permissions:
+#         contents: write
+#       with:
+#         channel: stable
+#         zip-paths: module.json scripts styles templates packs
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "beta or stable"
+        type: string
+        required: true
+      zip-paths:
+        description: Space-separated files and folders that go in module.zip
+        type: string
+        required: true
+      zip-exclude:
+        description: Space-separated zip -x patterns
+        type: string
+        default: '*Details.md *Breakdown.md *.psd *.ai *.blend .DS_Store packs/*/LOCK packs/*/LOG packs/*/LOG.old'
+      title:
+        description: Release title before the version; defaults to the module title in module.json
+        type: string
+        default: ""
+    outputs:
+      tag:
+        description: The tag released, empty if nothing was released
+        value: ${{ jobs.release.outputs.tag }}
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version and tag
+        id: version
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          RAW=$(jq -r '.version' module.json)
+          if ! echo "$RAW" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(v[0-9]+)?$'; then
+            echo "::error::module.json version '$RAW' must be X.Y.Z or X.Y.ZvW."
+            exit 1
+          fi
+          case "$CHANNEL" in
+            beta)   VERSION="$RAW";                      TAG="v$RAW-beta" ;;
+            stable) VERSION=$(echo "$RAW" | sed -E 's/v[0-9]+$//'); TAG="v$VERSION" ;;
+            *) echo "::error::channel must be beta or stable, got '$CHANNEL'."; exit 1 ;;
+          esac
+          git fetch --tags --force
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [ "$CHANNEL" = stable ]; then
+              echo "::error::$TAG is already released. Bump the version on beta and merge again."
+              exit 1
+            fi
+            echo "::notice::$TAG already exists, so there is nothing to release."
+            exit 0
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG from module.json version $RAW"
+
+      - name: Stamp module.json
+        if: steps.version.outputs.tag != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          jq --arg v "$VERSION" \
+             --arg m "https://github.com/$REPO/releases/latest/download/module.json" \
+             --arg d "https://github.com/$REPO/releases/download/$TAG/module.zip" \
+             '.version = $v | .manifest = $m | .download = $d' module.json > module.tmp
+          mv module.tmp module.json
+          jq '{version, manifest, download}' module.json
+
+      - name: Build module.zip
+        if: steps.version.outputs.tag != ''
+        env:
+          PATHS: ${{ inputs.zip-paths }}
+          EXCLUDE: ${{ inputs.zip-exclude }}
+        run: |
+          set -f   # keep the patterns away from the shell's own globbing
+          zip -r module.zip $PATHS -x $EXCLUDE
+          unzip -l module.zip
+
+      - name: Publish the release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          [ -n "$TITLE" ] || TITLE=$(jq -r '.title // .id' module.json)
+          if [ "$CHANNEL" = beta ]; then
+            flags="--prerelease --latest=false"
+            name="$TITLE $TAG"
+          else
+            flags="--latest"
+            name="$TITLE $TAG"
+          fi
+          gh release create "$TAG" module.json module.zip \
+            --target "$GITHUB_SHA" --title "$name" --generate-notes $flags

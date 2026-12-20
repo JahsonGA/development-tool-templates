@@ -1,0 +1,16 @@
+# Copy to .github/workflows/release-beta.yml in a Foundry module repo.
+name: Beta Release
+
+on:
+  push:
+    branches: [beta]
+    paths: [module.json]
+
+jobs:
+  release:
+    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
+    permissions:
+      contents: write
+    with:
+      channel: beta
+      zip-paths: module.json scripts styles templates packs languages lang assets LICENSE

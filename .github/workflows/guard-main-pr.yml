@@ -1,0 +1,68 @@
+name: Guard PRs into main
+
+# For pull requests into main:
+#   1. Only the source branch (beta by default) may open them.
+#   2. module.json's version, with any vW dropped, must be an X.Y.Z that
+#      hasn't been released, because merging into main publishes it.
+#
+# Caller:
+#   on:
+#     pull_request:
+#       branches: [main]
+#   jobs:
+#     guard:
+#       uses: JahsonGA/development-tool-templates/.github/workflows/guard-main-pr.yml@v1
+on:
+  workflow_call:
+    inputs:
+      source-branch:
+        description: The only branch allowed to open PRs into main
+        type: string
+        default: beta
+      check-version:
+        description: Also check that the version will release cleanly
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  source-branch:
+    name: Source branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only ${{ inputs.source-branch }} may merge into main
+        env:
+          HEAD: ${{ github.head_ref }}
+          ALLOWED: ${{ inputs.source-branch }}
+        run: |
+          if [ "$HEAD" != "$ALLOWED" ]; then
+            echo "::error::Only PRs from '$ALLOWED' may be merged into main (this one is from '$HEAD')."
+            exit 1
+          fi
+
+  version:
+    name: Version to release
+    if: inputs.check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Check the version that will ship
+        run: |
+          RAW=$(jq -r '.version' module.json)
+          if ! echo "$RAW" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(v[0-9]+)?$'; then
+            echo "::error::module.json version '$RAW' must be X.Y.Z or X.Y.ZvW."
+            exit 1
+          fi
+          STABLE=$(echo "$RAW" | sed -E 's/v[0-9]+$//')
+          git fetch --tags --force
+          if git rev-parse -q --verify "refs/tags/v$STABLE" >/dev/null; then
+            echo "::error::Merging would release v$STABLE, which already exists. Bump the version on beta first."
+            exit 1
+          fi
+          echo "Merging releases v$STABLE (beta version $RAW)."
