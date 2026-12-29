@@ -3,8 +3,9 @@ name: Foundry Release
 # Publishes a Foundry VTT module release from the version in module.json.
 #
 #   beta    X.Y.ZvW  -> pre-release  vX.Y.ZvW-beta   (skipped if the tag exists)
-#   stable  X.Y.ZvW  -> release      vX.Y.Z          (the vW is dropped; fails
-#                                                     if vX.Y.Z already exists)
+#   beta    X.Y.Z    -> nothing: merge beta into main to release it
+#   stable  X.Y.Z    -> release      vX.Y.Z          (fails if vX.Y.Z already exists)
+#   stable  X.Y.ZvW  -> fails: a beta version never reaches main
 #
 # Nothing is committed back to the repo. The module.json attached to the
 # release is stamped with the release's version, download link and a manifest
@@ -15,7 +16,7 @@ name: Foundry Release
 # Caller:
 #   jobs:
 #     release:
-#       uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
+#       uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v2
 #       permissions:
 #         contents: write
 #       with:
@@ -69,10 +70,22 @@ jobs:
             exit 1
           fi
           case "$CHANNEL" in
-            beta)   VERSION="$RAW";                      TAG="v$RAW-beta" ;;
-            stable) VERSION=$(echo "$RAW" | sed -E 's/v[0-9]+$//'); TAG="v$VERSION" ;;
+            beta)
+              # beta holds the full version just before it is merged into main, and main releases it
+              if [[ "$RAW" != *v* ]]; then
+                echo "::notice::$RAW is a full version. Merge beta into main to release it."
+                exit 0
+              fi
+              TAG="v$RAW-beta" ;;
+            stable)
+              if [[ "$RAW" == *v* ]]; then
+                echo "::error::$RAW is a beta version, and main only takes full versions. Set it to ${RAW%v*} on beta first."
+                exit 1
+              fi
+              TAG="v$RAW" ;;
             *) echo "::error::channel must be beta or stable, got '$CHANNEL'."; exit 1 ;;
           esac
+          VERSION="$RAW"
           git fetch --tags --force
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             if [ "$CHANNEL" = stable ]; then
