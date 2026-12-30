@@ -8,7 +8,7 @@ on:
 
 jobs:
   release:
-    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
+    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v2
     permissions:
       contents: write
     with:

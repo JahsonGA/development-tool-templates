@@ -2,8 +2,8 @@ name: Guard PRs into main
 
 # For pull requests into main:
 #   1. Only the source branch (beta by default) may open them.
-#   2. module.json's version, with any vW dropped, must be an X.Y.Z that
-#      hasn't been released, because merging into main publishes it.
+#   2. module.json's version must be an X.Y.Z that hasn't been released,
+#      because merging into main publishes it. A beta version (X.Y.ZvW) fails.
 #
 # Caller:
 #   on:
@@ -11,7 +11,7 @@ name: Guard PRs into main
 #       branches: [main]
 #   jobs:
 #     guard:
-#       uses: JahsonGA/development-tool-templates/.github/workflows/guard-main-pr.yml@v1
+#       uses: JahsonGA/development-tool-templates/.github/workflows/guard-main-pr.yml@v2
 on:
   workflow_call:
     inputs:
@@ -59,10 +59,13 @@ jobs:
             echo "::error::module.json version '$RAW' must be X.Y.Z or X.Y.ZvW."
             exit 1
           fi
-          STABLE=$(echo "$RAW" | sed -E 's/v[0-9]+$//')
-          git fetch --tags --force
-          if git rev-parse -q --verify "refs/tags/v$STABLE" >/dev/null; then
-            echo "::error::Merging would release v$STABLE, which already exists. Bump the version on beta first."
+          if [[ "$RAW" == *v* ]]; then
+            echo "::error::$RAW is a beta version, and main only takes full versions. Set it to ${RAW%v*} on beta first."
             exit 1
           fi
-          echo "Merging releases v$STABLE (beta version $RAW)."
+          git fetch --tags --force
+          if git rev-parse -q --verify "refs/tags/v$RAW" >/dev/null; then
+            echo "::error::Merging would release v$RAW, which already exists. Bump the version on beta first."
+            exit 1
+          fi
+          echo "Merging releases v$RAW."
